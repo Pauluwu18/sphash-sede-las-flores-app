@@ -407,6 +407,46 @@
       background: #fff;
     }
 
+    .add-item-panel h2 {
+      margin: 0 0 12px;
+      color: var(--primary);
+      font-size: 1.15rem;
+    }
+
+    .add-item-form {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 12px;
+      align-items: flex-end;
+    }
+
+    .add-item-form label {
+      display: grid;
+      gap: 6px;
+      font-size: 0.85rem;
+      font-weight: 600;
+      color: var(--muted);
+    }
+
+    .add-item-form .field-name {
+      flex: 1 1 220px;
+    }
+
+    .add-item-form input {
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 10px 12px;
+      font-size: 1rem;
+      color: var(--primary);
+      background: #fff;
+      width: 100%;
+    }
+
+    .add-item-form .field-qty input {
+      width: 110px;
+      text-align: center;
+    }
+
     .report-box {
       display: grid;
       gap: 18px;
@@ -575,6 +615,20 @@
           </div>
         </section>
 
+        <section class="panel add-item-panel">
+          <h2>Agregar ítem personalizado</h2>
+          <form class="add-item-form" id="addItemForm" autocomplete="off">
+            <label class="field-name">Nombre del ítem
+              <input type="text" id="newItemName" maxlength="60" placeholder="Ej. Escaleras" required>
+            </label>
+            <label class="field-qty">Cantidad
+              <input type="number" id="newItemQty" min="0" value="0">
+            </label>
+            <button class="primary" type="submit" id="addItemButton">+ Agregar</button>
+          </form>
+          <p class="small-note" style="margin-top:10px;">El ítem se guarda en el servidor y aparece en todos los dispositivos.</p>
+        </section>
+
         <section class="panel report-box">
           <div>
             <h2 style="margin:0 0 12px; color: var(--primary);">Texto para copiar y enviar</h2>
@@ -678,10 +732,14 @@
       reportText.value = buildInventoryReportText();
     }
 
+    function escapeHtml(value) {
+      return String(value ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+    }
+
     function renderInventoryCards() {
       inventoryGrid.innerHTML = inventoryItems.map((item, idx) => `
         <div class="inventory-card">
-          <h2>${item.name}</h2>
+          <h2>${escapeHtml(item.name)}</h2>
           <label class="qty-row">
             <span>Cantidad</span>
             <input type="number" value="${item.qty}" min="0" data-item-index="${idx}" class="inventory-input">
@@ -797,6 +855,53 @@
         console.error('Error:', error);
       }
     }
+
+    const addItemForm = document.getElementById('addItemForm');
+    const newItemName = document.getElementById('newItemName');
+    const newItemQty = document.getElementById('newItemQty');
+    const addItemButton = document.getElementById('addItemButton');
+
+    addItemForm.addEventListener('submit', async (event) => {
+      event.preventDefault();
+      const name = newItemName.value.trim().replace(/\s+/g, ' ');
+      const qty = Math.max(0, parseInt(newItemQty.value) || 0);
+
+      if (!name) {
+        statusMessage.textContent = 'Escribe un nombre para el ítem.';
+        newItemName.focus();
+        return;
+      }
+
+      const exists = inventoryItems.some((i) => i.name.toLowerCase() === name.toLowerCase());
+      if (exists) {
+        statusMessage.textContent = `"${name}" ya existe en el inventario.`;
+        newItemName.focus();
+        return;
+      }
+
+      addItemButton.disabled = true;
+      try {
+        const response = await inventoryFetch({
+          method: 'POST',
+          body: JSON.stringify({ name, owner: String(qty), non_operative: '0', no_solution: '0' })
+        });
+
+        if (!response.ok) throw new Error(`HTTP ${response.status}`);
+
+        inventoryItems.push({ name, qty, non_operative: '0', no_solution: '0', updated_at: new Date().toISOString() });
+        inventoryItems.sort((a, b) => a.name.localeCompare(b.name, 'es'));
+        renderInventoryCards();
+        updateReportText();
+        addItemForm.reset();
+        newItemQty.value = '0';
+        statusMessage.textContent = `"${name}" agregado al inventario.`;
+      } catch (error) {
+        statusMessage.textContent = 'No se pudo agregar el ítem. Revisa la conexión e inténtalo de nuevo.';
+        console.error('Error al agregar ítem:', error);
+      } finally {
+        addItemButton.disabled = false;
+      }
+    });
 
     async function pollInventoryChanges() {
       try {
